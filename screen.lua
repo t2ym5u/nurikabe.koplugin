@@ -26,6 +26,7 @@ local T               = require("ffi/util").template
 
 local ScreenBase          = lrequire_common("screen_base")
 local MenuHelper          = lrequire_common("menu_helper")
+local BoardZoom           = lrequire_common("board_zoom")
 local GenProgress         = lrequire_common("gen_progress")
 local NurikabeBoard       = lrequire("board")
 local NurikabeBoardWidget = lrequire("board_widget")
@@ -112,13 +113,22 @@ function NurikabeScreen:buildLayout()
     local frame_pad   = Size.padding.large
     local frame_extra = 2 * frame_pad
     local budget_w, budget_h = self:getBoardBudget(title_bar, controls)
-    self.board_widget = NurikabeBoardWidget:new{
-        board        = self.board,
-        max_size     = math.min(budget_w, budget_h) - frame_extra,
-        onCellAction = function(r, c, is_hold)
-            self:onCellAction(r, c, is_hold)
-        end,
-    }
+    local size = math.min(budget_w, budget_h) - frame_extra
+    local function makeWidget(scale)
+        return NurikabeBoardWidget:new{
+            board        = self.board,
+            max_size     = math.floor(size * scale),
+            onCellAction = function(r, c, is_hold)
+                self:onCellAction(r, c, is_hold)
+            end,
+        }
+    end
+    self.board_widget = makeWidget(1)
+    -- 15×15 has cells of about 5.5 mm.
+    BoardZoom.attach(self, self.board_widget, {
+        cell  = self.board_widget.cell_w,
+        build = makeWidget,
+    })
     local board_frame = FrameContainer:new{
         padding    = frame_pad,
         margin     = 0,
@@ -185,6 +195,13 @@ function NurikabeScreen:onUndo()
         self:updateStatus(msg)
     end
     self:refreshActionBar()
+end
+
+-- Records (game-common's puzzle_stats.lua): nil until the player solves the
+-- puzzle; a hint or the solution shown keeps it out of the records.
+function NurikabeScreen:solveRecord()
+    if self.board:isShowingSolution() or not self.board:isSolved() then return nil end
+    return { size = T("%1×%1", self.board.n), level = self.plugin:getSetting("difficulty", "easy") }
 end
 
 function NurikabeScreen:isRoundOver()
